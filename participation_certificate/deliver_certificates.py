@@ -37,7 +37,11 @@ from openpyxl import Workbook
 
 from participation_certificate import PROJECT_DIR, conf, logger
 from participation_certificate.email_renderer import RenderedEmail, render_email
-from participation_certificate.generate_certificates import configured_cert_types, type_subdir
+from participation_certificate.generate_certificates import (
+    configured_cert_types,
+    pdf_path,
+    type_subdir,
+)
 from participation_certificate.mailgun import MailgunClient, MailgunSendError
 from participation_certificate.models.attendee import Attendee
 
@@ -62,11 +66,6 @@ def _type_root(cert_type: str) -> Path:
 
 def _records_dir(cert_type: str) -> Path:
     return _type_root(cert_type) / "records"
-
-
-def _pdf_path(cert_type: str, attendee: Attendee) -> Path:
-    assert attendee.uuid
-    return _type_root(cert_type) / "upload-to-certificates" / attendee.uuid / f"{attendee.uuid}.pdf"
 
 
 def _preview_dir(cert_type: str) -> Path:
@@ -97,7 +96,8 @@ def load_jobs(
         if only is None and attendee.mail_status == "sent":
             skipped.append(f"{attendee.uuid} already sent ({attendee.mail_sent_at})")
             continue
-        pdf = _pdf_path(cert_type, attendee)
+        assert attendee.uuid
+        pdf = pdf_path(attendee.uuid)
         if not pdf.exists():
             skipped.append(f"{attendee.uuid} skipped: PDF missing at {pdf}")
             continue

@@ -33,6 +33,33 @@ export CERTIFICATE_PROJECT_SLUG=<slug>   # name of a projects/<slug>/ dir
 
 Every CLI in this repo refuses to run without `CERTIFICATE_PROJECT_SLUG` set and fails fast with a list of `projects/*` directories it can see.
 
+## Output directories (`projects/<slug>/_certificates/`)
+
+The generator creates this tree; nothing in it is committed. Signed PDFs of **all** cert types share one flat folder, named after the event year, that mirrors the public download URL — so it can be synced to the PDF host as-is. Everything else is kept per cert type.
+
+```text
+_certificates/
+├── 2026/                          # dirs.path_to_upload — ALL signed PDFs, every type
+│   └── <uuid>/<uuid>.pdf          #   = {certificates_url}<uuid>/<uuid>.pdf  → `aws s3 sync`
+├── attendees/                     # one folder per cert type (plural): attendees,
+│   ├── records/<uuid>.json        #   speakers, volunteers, masterclasses
+│   │                              #   source of truth for delivery: Attendee data + mail_* state
+│   ├── email-preview/             #   dry-run / send previews (<uuid>.html|txt, send-preview-*.xlsx)
+│   └── website-validate/          #   attendee type only: Lektor pages for the event website
+│       └── <uuid>/contents.lr     #   → content/<year>/attendee-certificate/<uuid>/
+├── speakers/{records,email-preview}/
+└── volunteers/{records,email-preview}/
+```
+
+| Folder | Written by | Purpose | Published? |
+| --- | --- | --- | --- |
+| `<year>/` (`dirs.path_to_upload`, set per project) | `run.py`, `reissue.py` | Signed PDFs; the email download link points here once synced to S3 | **Yes** — sync to the PDF host |
+| `<type>/records/` | `run.py`, `deliver_certificates.py` | One JSON per certificate; `mail_status` drives idempotent retry | No (contains emails) |
+| `<type>/email-preview/` | `deliver_certificates.py` | Rendered emails + one xlsx index per CLI run | No |
+| `attendees/website-validate/` | `run.py` | Validation pages (obfuscated name, hash) for the event website | **Yes** — via a PR to the website repo |
+
+UUIDs are unique across cert types, which is what makes the single flat PDF folder safe. See [`docs/walkthrough.md`](docs/walkthrough.md) §0 and §5.4 for the publish steps.
+
 ## Operational pipeline (five steps)
 
 ```bash

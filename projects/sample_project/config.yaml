@@ -14,6 +14,10 @@ event_website: "https://your-conference.example.com"
 certificates_url: "https://s3.example.com/your-bucket/your-conference/"
 # Matching s3:// write target printed by reissue.py's runbook.
 certificates_s3_uri: "s3://your-bucket/your-conference"
+# Flat folder with every signed PDF as <uuid>/<uuid>.pdf (all cert types), synced
+# to S3 as-is. Name it after the event year; project-relative.
+dirs:
+  path_to_upload: "./_certificates/2026"
 # Public URL prefix for the validation link on the cert PDF (attendee only).
 validation_url: "https://your-conference.example.com/attendee-certificate/"
 # Optional fallback base for the validation link when `validation_url` is unset.

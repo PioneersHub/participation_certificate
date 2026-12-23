@@ -9,8 +9,8 @@ config block exposing `load_columns` with `enabled: true` (masterclass,
 volunteers, …) is offered automatically — adding a new table-based cert type
 needs no code change here.
 
-Attendee output stays at `_certificates/<event>/{upload-to-certificates, records, …}/`.
-Other types go under `<event>/<type>/...` so the trees never collide.
+Records, previews and validation pages live under `_certificates/<type>/`; the
+signed PDFs of every type go to the flat `dirs.path_to_upload` folder.
 """
 
 import argparse

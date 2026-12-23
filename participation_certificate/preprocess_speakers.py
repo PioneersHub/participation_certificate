@@ -3,11 +3,10 @@
 Two source files are required, both under `_data/`:
 
   * `<sessions_json>` — confirmed sessions only (the source of truth for which
-    certs to emit). Schema per item:
-        {"ID", "Proposal title", "Session type": {"en": ...},
-         "Speaker IDs": [...], "Speaker names": [...]}
-  * `<speakers_json>` — speaker contact details. Schema per item:
-        {"ID", "Name", "Email", ...}
+    certs to emit). Pretalx export; fields read per item:
+        {"ID", "title", "speaker_ids": [...]}
+  * `<speakers_json>` — speaker directory. Pretalx export; fields read per item:
+        {"ID", "name", "email"}
 
 One Attendee is emitted per `(speaker, confirmed-session)` pair, so a speaker
 who gives N confirmed sessions gets N certs. The matching email comes from the
@@ -32,14 +31,17 @@ class ProcessSpeakers:
 
     def _load(self) -> list[Attendee]:
         speakers = json.loads(self.speakers_path.read_text(encoding="utf-8"))
-        email_by_id = {
-            (s.get("ID") or "").strip(): (s.get("Email") or "").strip()
+        directory = {
+            (s.get("ID") or "").strip(): (
+                (s.get("name") or "").strip(),
+                (s.get("email") or "").strip(),
+            )
             for s in speakers
             if s.get("ID")
         }
         logger.info(
             f"Loaded {len(speakers)} speakers from {self.speakers_path} "
-            f"({sum(1 for v in email_by_id.values() if v)} with email)."
+            f"({sum(1 for _, email in directory.values() if email)} with email)."
         )
 
         sessions = json.loads(self.sessions_path.read_text(encoding="utf-8"))
@@ -48,18 +50,16 @@ class ProcessSpeakers:
         attendees: list[Attendee] = []
         for session in sessions:
             proposal_id = (session.get("ID") or "").strip()
-            proposal_title = (session.get("Proposal title") or "").strip()
-            speaker_ids = session.get("Speaker IDs") or []
-            speaker_names = session.get("Speaker names") or []
+            proposal_title = (session.get("title") or "").strip()
+            speaker_ids = session.get("speaker_ids") or []
 
             if not (proposal_id and proposal_title and speaker_ids):
                 logger.warning(f"Skipping incomplete session: {session}")
                 continue
 
-            for sid_raw, sname_raw in zip(speaker_ids, speaker_names, strict=False):
+            for sid_raw in speaker_ids:
                 speaker_id = (sid_raw or "").strip()
-                speaker_name = (sname_raw or "").strip()
-                email = email_by_id.get(speaker_id, "")
+                speaker_name, email = directory.get(speaker_id, ("", ""))
                 if not (speaker_id and speaker_name and email):
                     logger.warning(
                         f"Session {proposal_id} ({proposal_title[:40]}…): cannot resolve "

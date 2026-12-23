@@ -72,10 +72,10 @@ speaker:
   enabled: false
   # JSON under dirs.data_dir — confirmed sessions only (the source of truth
   # for which speaker certs to emit). Schema per item:
-  #   {ID, "Proposal title", "Session type": {en}, "Speaker IDs", "Speaker names"}
+  #   {ID, title, speaker_ids}
   sessions_json: ""
   # JSON under dirs.data_dir — speaker directory used to resolve each Speaker ID
-  # to an email. Schema per item: {ID, Name, Email, ...}
+  # to name + email. Schema per item: {ID, name, email}
   speakers_json: ""
   pdf_background:
     file: ""
@@ -112,6 +112,11 @@ volunteer:
 dirs:
   # Output PDFs + records + email previews + validation pages (project-relative).
   path_to_certificates: "./_certificates"
+  # Flat folder holding every signed PDF of every cert type as
+  # <uuid>/<uuid>.pdf — exactly the layout served at `certificates_url`, so the
+  # folder can be synced to the PDF host as-is. Name it after the event year in
+  # the per-project config (project-relative), e.g. "./_certificates/2026".
+  path_to_upload: "./_certificates/upload"
   # PKCS#12 keystore + password file live here (project-relative).
   path_to_signatures: "./_signatures"
   # Shared TTF fonts — REPO-WIDE; do not duplicate per project.

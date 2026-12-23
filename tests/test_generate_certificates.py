@@ -13,6 +13,7 @@ from participation_certificate import conf
 from participation_certificate.generate_certificates import (
     PDF,
     Certificates,
+    pdf_path,
     type_subdir,
     value_or_default,
     wrapbox_baseline_draw_y,
@@ -217,3 +218,13 @@ def test_wrapbox_first_baseline_matches_simple_text_baseline():
     baseline = _capture_first_baseline(para, x, draw_y)
 
     assert baseline == pytest.approx(page_height - y, abs=0.5)
+
+
+def test_pdf_path_is_flat_uuid_folder_under_upload_dir():
+    """Every cert type shares one flat folder mirroring the public URL layout."""
+    uuid = "0b3fd60b-07be-afd2-e7e7-3d4f354609b7"
+    with patch(
+        "participation_certificate.generate_certificates.conf",
+        new=OmegaConf.create({"dirs": {"path_to_upload": "/up/2026"}}),
+    ):
+        assert pdf_path(uuid) == Path(f"/up/2026/{uuid}/{uuid}.pdf")

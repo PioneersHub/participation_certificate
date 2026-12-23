@@ -11,7 +11,7 @@ identifiers — `uuid` and `hash` — so every downstream URL stays valid:
 What gets regenerated locally
 -----------------------------
 
-  * `_certificates/<event>/<type>/upload-to-certificates/<uuid>/<uuid>.pdf`
+  * `<dirs.path_to_upload>/<uuid>/<uuid>.pdf`
   * `_certificates/<event>/<type>/records/<uuid>.json`
   * `_certificates/<event>/attendees/website-validate/<uuid>/contents.lr`
     (attendee type only — masterclass/speaker do not publish validation pages)
@@ -39,6 +39,7 @@ from participation_certificate.generate_certificates import (
     Certificates,
     configured_cert_types,
     obfuscate_name,
+    pdf_path,
     type_subdir,
 )
 from participation_certificate.models.attendee import Attendee
@@ -54,10 +55,6 @@ def _type_root(cert_type: str) -> Path:
 
 def _record_path(cert_type: str, uuid: str) -> Path:
     return _type_root(cert_type) / "records" / f"{uuid}.json"
-
-
-def _pdf_path(cert_type: str, uuid: str) -> Path:
-    return _type_root(cert_type) / "upload-to-certificates" / uuid / f"{uuid}.pdf"
 
 
 def _validate_path(uuid: str) -> Path:
@@ -94,7 +91,7 @@ def reissue(
 
     if dry_run:
         logger.info("[dry-run] would regenerate:")
-        logger.info(f"  PDF      {_pdf_path(cert_type, original_uuid)}")
+        logger.info(f"  PDF      {pdf_path(original_uuid)}")
         logger.info(f"  record   {record_path}")
         if cert_type == "attendee":
             logger.info(f"  validate {_validate_path(original_uuid)}")
@@ -143,7 +140,7 @@ def reissue(
         raise RuntimeError(
             f"full_name not updated on record: expected {full_name!r}, got {new_record['full_name']!r}"
         )
-    pdf = _pdf_path(cert_type, original_uuid)
+    pdf = pdf_path(original_uuid)
     if not pdf.exists() or pdf.stat().st_size <= _PDF_MIN_BYTES:
         raise RuntimeError(f"PDF missing or implausibly small at {pdf}")
     if cert_type == "attendee":
@@ -158,7 +155,7 @@ def reissue(
 
 
 def _print_next_steps(cert_type: str, uuid: str) -> None:
-    pdf = _pdf_path(cert_type, uuid)
+    pdf = pdf_path(uuid)
     # `certificates_s3_uri` is the `s3://bucket/prefix` write target (optional).
     # `certificates_url` is the public-read HTTPS prefix used in emails.
     s3_uri_prefix = (conf.get("certificates_s3_uri") or "").rstrip("/")

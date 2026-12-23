@@ -109,6 +109,16 @@ def _type_conf(cert_type: str):
     return conf.get(cert_type) or {}
 
 
+def pdf_path(uuid: str) -> Path:
+    """Where the signed PDF of ``uuid`` lives: ``<path_to_upload>/<uuid>/<uuid>.pdf``.
+
+    The single definition of the PDF location — generate, deliver and reissue
+    all call this. UUIDs are unique across cert types, so every type shares one
+    flat folder that mirrors the public ``certificates_url`` layout.
+    """
+    return Path(conf.dirs.path_to_upload) / uuid / f"{uuid}.pdf"
+
+
 def type_subdir(cert_type: str) -> str:
     """Pluralise the cert-type token for its on-disk subdir under <event>/.
 
@@ -254,11 +264,11 @@ class Certificates:
         return conf.get(self.cert_type) or {}
 
     # Output layout (under self.save_to):
-    #   upload-to-certificates/<uuid>/<uuid>.pdf   — signed PDF (emailed as attachment)
+    #   (signed PDFs are not here: see `pdf_path`, shared by every cert type)
     #   records/<uuid>.json                        — full Attendee dump + mail_status
     #   website-validate/<uuid>/contents.lr        — Lektor validation page (attendee only)
     def _pdf_path(self, attendee):
-        return self.save_to / "upload-to-certificates" / attendee.uuid / f"{attendee.uuid}.pdf"
+        return pdf_path(attendee.uuid)
 
     def _record_path(self, attendee):
         return self.save_to / "records" / f"{attendee.uuid}.json"

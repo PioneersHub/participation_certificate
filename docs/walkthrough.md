@@ -20,8 +20,8 @@ export CERTIFICATE_PROJECT_SLUG=your-conference     # name of a projects/<slug>/
 # generate
 uv run python participation_certificate/run.py --type attendee
 
-# distribute the output (MANUAL — see §5.4): upload _certificates/<type>/upload-to-certificates/
-# to your PDF host, and copy attendees/website-validate/ into the conference website checkout.
+# distribute the output (MANUAL — see §5.4): sync the flat PDF folder (dirs.path_to_upload,
+# e.g. _certificates/2026/) to your PDF host, and copy attendees/website-validate/ into the conference website checkout.
 # Do this before sending — the emailed download + "validate online" links point at those hosts.
 
 # preview every email locally — write HTML + xlsx index, send nothing
@@ -41,7 +41,7 @@ For other cert types, swap `--type attendee` for `--type masterclass`, `--type s
 
 ### File map
 
-Every per-event artefact lives under `projects/${CERTIFICATE_PROJECT_SLUG}/`. The env var `CERTIFICATE_PROJECT_SLUG` (set in the shell before any CLI runs) selects the active project; missing it fails fast with a list of available projects. `TYPE_DIR` is `attendees`, `masterclasses`, or `speakers` (plural on disk). `UUID` and `UTC` are illustrative shell variables an agent can resolve by listing the tree.
+Every per-event artefact lives under `projects/${CERTIFICATE_PROJECT_SLUG}/`. The env var `CERTIFICATE_PROJECT_SLUG` (set in the shell before any CLI runs) selects the active project; missing it fails fast with a list of available projects. `TYPE_DIR` is `attendees`, `masterclasses`, or `speakers` (plural on disk). `YEAR` stands for the flat PDF folder name set by `dirs.path_to_upload` (e.g. `2026`). `UUID` and `UTC` are illustrative shell variables an agent can resolve by listing the tree.
 
 | Purpose | Path (relative to repo root) |
 | --- | --- |
@@ -53,7 +53,7 @@ Every per-event artefact lives under `projects/${CERTIFICATE_PROJECT_SLUG}/`. Th
 | Signing password (one-line plaintext) | `projects/${CERTIFICATE_PROJECT_SLUG}/_signatures/keystore_password` |
 | Mailgun API key (one-line plaintext) | `projects/${CERTIFICATE_PROJECT_SLUG}/_secret/mailgun_key` |
 | Brand logo (CID-inlined into every HTML email) | `projects/${CERTIFICATE_PROJECT_SLUG}/branding/logo.png` |
-| Generated PDFs | `projects/${CERTIFICATE_PROJECT_SLUG}/_certificates/${TYPE_DIR}/upload-to-certificates/${UUID}/${UUID}.pdf` |
+| Generated PDFs (all types, one flat folder; `dirs.path_to_upload`, e.g. `_certificates/2026/`) | `projects/${CERTIFICATE_PROJECT_SLUG}/_certificates/${YEAR}/${UUID}/${UUID}.pdf` |
 | Records (source of truth for retry) | `projects/${CERTIFICATE_PROJECT_SLUG}/_certificates/${TYPE_DIR}/records/${UUID}.json` |
 | Email previews | `projects/${CERTIFICATE_PROJECT_SLUG}/_certificates/${TYPE_DIR}/email-preview/${UUID}.html` and `${UUID}.txt` |
 | Send-attempt index (one per CLI invocation) | `projects/${CERTIFICATE_PROJECT_SLUG}/_certificates/${TYPE_DIR}/email-preview/send-preview-${UTC}.xlsx` |
@@ -67,12 +67,13 @@ Every per-event artefact lives under `projects/${CERTIFICATE_PROJECT_SLUG}/`. Th
 _data/                    config_local.yaml + config.yaml
    |                              |
    v                              v
-run.py --type X  ->  projects/<slug>/_certificates/<type>/{upload-to-certificates, records, website-validate}
+run.py --type X  ->  projects/<slug>/_certificates/<year>/<uuid>/<uuid>.pdf  (all types, flat)
+                      projects/<slug>/_certificates/<type>/{records, website-validate}
                               |
         +---------------------+---------------------------+
         | MANUAL publish (§5.4)                            | (any type)
         v                                                  v
-  upload-to-certificates/ -> PDF host (S3 @ certificates_url)   deliver_certificates.py --dry-run
+  _certificates/<year>/ -> PDF host (S3 @ certificates_url)     deliver_certificates.py --dry-run
   website-validate/ -> conference website checkout (attendees)     -> email-preview/{*.html,*.txt,*.xlsx}
                                                                        |
                                                            review, then real send
@@ -248,13 +249,11 @@ verbatim, so a small transform into the schemas below is expected.
 ([`preprocess_speakers.py`](../participation_certificate/preprocess_speakers.py)) —
 anything else in the export is ignored:
 
-- `sessions_json`: `ID`, `Proposal title`, `Speaker IDs` (list), `Speaker names`
-  (list, positionally aligned with `Speaker IDs`). `Session type` is optional.
-  A session missing `ID`, `Proposal title`, or `Speaker IDs` is skipped with a
-  warning.
-- `speakers_json`: `ID`, `Name`, `Email`. A session referencing a Speaker ID
-  with no resolvable email in this file is skipped with a warning — never
-  silently dropped.
+- `sessions_json`: `ID`, `title`, `speaker_ids` (list). A session missing any of
+  these is skipped with a warning.
+- `speakers_json`: `ID`, `name`, `email`. A session referencing a speaker ID
+  with no resolvable name or email in this file is skipped with a warning —
+  never silently dropped.
 
 **Sessions schema** (`sessions_json`) — each session can have multiple co-presenters; one cert is emitted per `(speaker, session)` pair:
 
@@ -262,23 +261,22 @@ anything else in the export is ignored:
 [
   {
     "ID": "session-id-string",
-    "Proposal title": "Session title rendered on the cert",
-    "Session type": {"en": "Talk"},
-    "Speaker IDs": ["spkr-1", "spkr-2"],
-    "Speaker names": ["Speaker One", "Speaker Two"]
+    "title": "Session title rendered on the cert",
+    "submission_type": {"en": "Talk"},
+    "speaker_ids": ["spkr-1", "spkr-2"]
   }
 ]
 ```
 
-**Speakers schema** (`speakers_json`) — only `ID`, `Name`, `Email` are read; any other keys (`Proposal IDs`, `Proposal titles`, …) are ignored:
+**Speakers schema** (`speakers_json`) — only `ID`, `name`, `email` are read; any other keys (`submission_ids`, `submission_titles`, …) are ignored:
 
 ```json
 [
-  {"ID": "spkr-1", "Name": "Speaker One", "Email": "one@example.org"}
+  {"ID": "spkr-1", "name": "Speaker One", "email": "one@example.org"}
 ]
 ```
 
-Join logic in `participation_certificate/preprocess_speakers.py`: for each confirmed session, look up each Speaker ID in the speakers map; emit an `Attendee` with `ticket_reference = session.ID`, `talk_title = session["Proposal title"]`, `speaker_id = the speaker's ID`. Sessions whose Speaker ID is missing from the speakers map produce a warning and are skipped — never silently dropped.
+Join logic in `participation_certificate/preprocess_speakers.py`: for each confirmed session, look up each Speaker ID in the speakers map; emit an `Attendee` with `ticket_reference = session.ID`, `talk_title = session["title"]`, `speaker_id = the speaker's ID`. Sessions whose Speaker ID is missing from the speakers map produce a warning and are skipped — never silently dropped.
 
 Verify schema, expected count, and that every confirmed session has a resolvable email:
 
@@ -288,16 +286,16 @@ import collections, json
 from participation_certificate import conf
 sessions = json.load(open('_data/' + conf.speaker.sessions_json))
 speakers = json.load(open('_data/' + conf.speaker.speakers_json))
-email_by_id = {s['ID']: (s.get('Email') or '').strip() for s in speakers if s.get('ID')}
-certs = sum(len(s.get('Speaker IDs') or []) for s in sessions)
+email_by_id = {s['ID']: (s.get('email') or '').strip() for s in speakers if s.get('ID')}
+certs = sum(len(s.get('speaker_ids') or []) for s in sessions)
 missing = [
-    (s['ID'], sid) for s in sessions for sid in (s.get('Speaker IDs') or [])
+    (s['ID'], sid) for s in sessions for sid in (s.get('speaker_ids') or [])
     if sid not in email_by_id or not email_by_id[sid]
 ]
-distinct = len({sid for s in sessions for sid in (s.get('Speaker IDs') or [])})
+distinct = len({sid for s in sessions for sid in (s.get('speaker_ids') or [])})
 print(f'{len(sessions)} confirmed sessions; {certs} certs across {distinct} distinct speakers')
 print(f'unresolvable (speaker, session) pairs: {len(missing)}')
-types = collections.Counter((s.get('Session type') or {}).get('en') for s in sessions)
+types = collections.Counter((s.get('submission_type') or {}).get('en') for s in sessions)
 print('session types:', dict(types))
 "
 # expect: unresolvable == 0
@@ -513,7 +511,7 @@ Run one cert type at a time. The generator is idempotent at the path level — r
 - **Verify:**
 
   ```bash
-  ls "projects/${CERTIFICATE_PROJECT_SLUG}/_certificates/attendees/upload-to-certificates" | wc -l   # N PDFs
+  ls "projects/${CERTIFICATE_PROJECT_SLUG}/_certificates/${YEAR}" | wc -l   # PDFs so far, all types combined
   ls "projects/${CERTIFICATE_PROJECT_SLUG}/_certificates/attendees/records" | wc -l                  # N record JSONs
   ls "projects/${CERTIFICATE_PROJECT_SLUG}/_certificates/attendees/website-validate" | wc -l         # N validate pages
   # All three counts must match the row count of the attendee CSV (modulo batch_size).
@@ -537,7 +535,7 @@ Run one cert type at a time. The generator is idempotent at the path level — r
 - **Verify:**
 
   ```bash
-    ls "projects/${CERTIFICATE_PROJECT_SLUG}/_certificates/masterclasses/upload-to-certificates" | wc -l   # N PDFs
+    ls "projects/${CERTIFICATE_PROJECT_SLUG}/_certificates/${YEAR}" | wc -l   # PDFs so far, all types combined
   ls "projects/${CERTIFICATE_PROJECT_SLUG}/_certificates/masterclasses/records" | wc -l                   # N records
   # No new website-validate entries are produced for masterclass certs — that
   # tree only exists for attendees by design. A pre-existing
@@ -563,14 +561,14 @@ Run one cert type at a time. The generator is idempotent at the path level — r
     EXPECTED="$(uv run python -c "
   import json
   from participation_certificate import conf
-  print(sum(len(s['Proposal IDs']) for s in json.load(open('_data/' + conf.speaker.speakers_json))))
+  print(sum(len(s['speaker_ids']) for s in json.load(open('_data/' + conf.speaker.sessions_json))))
   ")"
   ACTUAL="$(ls "projects/${CERTIFICATE_PROJECT_SLUG}/_certificates/speakers/records" | wc -l | tr -d ' ')"
   echo "expected ${EXPECTED} certs, produced ${ACTUAL}"
   test "${ACTUAL}" -eq "${EXPECTED}"
   ```
 
-- **Troubleshoot:** as §5.1 plus mismatched count usually means a speaker has unequal-length `Proposal IDs` / `Proposal titles` lists (the loader uses `zip(strict=False)` so the shorter wins).
+- **Troubleshoot:** as §5.1 plus mismatched count usually means a `speaker_ids` entry is missing from the speakers file or has no email (the loader warns and skips it).
 
 ### 5.4 Distribute the generated artefacts (manual)
 
@@ -585,30 +583,32 @@ the page on the conference website.
   configured for the cert bucket; `conf.static_pages_website` is a clean checkout
   of the conference website repo.
 
-- **1. Upload the signed PDFs** — for every cert type you generated, mirror its
-  `upload-to-certificates/` tree to the host behind `certificates_url` (public
-  pattern `{certificates_url}{uuid}/{uuid}.pdf`). This must include *all* types,
-  since the download link in every email points there:
+- **1. Upload the signed PDFs** — every cert type writes into the one flat folder
+  `dirs.path_to_upload` (e.g. `_certificates/2026/`, set per project). Sync it as-is
+  to the host behind `certificates_url` (public pattern
+  `{certificates_url}{uuid}/{uuid}.pdf`). It already contains *all* types, which the
+  download link in every email needs:
 
   ```bash
   S3="$(uv run python -c 'from participation_certificate import conf; print(conf.certificates_s3_uri)')"
-  for TYPE_DIR in attendees masterclasses speakers volunteers; do
-    SRC="projects/${CERTIFICATE_PROJECT_SLUG}/_certificates/${TYPE_DIR}/upload-to-certificates"
-    [ -d "${SRC}" ] && aws s3 cp "${SRC}/" "${S3}/" --recursive
-  done
+  SRC="$(uv run python -c 'from participation_certificate import conf; print(conf.dirs.path_to_upload)')"
+  aws s3 sync "${SRC}/" "${S3}/"
   ```
 
 - **2. Publish the attendee validation pages** — copy each
   `attendees/website-validate/<uuid>/contents.lr` into the website checkout under
-  `content/attendee-certificate/<uuid>/`, then commit + push **from that checkout**
+  `content/<year>/attendee-certificate/<uuid>/`, then commit + push **from that checkout**
   (not this repo). Attendee-only — masterclass/speaker/volunteer certs are never
   published to the website:
 
   ```bash
   WEBSITE="$(uv run python -c 'from participation_certificate import conf; print(conf.static_pages_website)')"
   SRC="projects/${CERTIFICATE_PROJECT_SLUG}/_certificates/attendees/website-validate"
-  cp -R "${SRC}/." "${WEBSITE}/content/attendee-certificate/"
-  (cd "${WEBSITE}" && git add -f content/attendee-certificate/ \
+  # <year> = event year, e.g. 2026. On the first run also copy the previous
+  # year's content/<year>/attendee-certificate/contents.lr (the index page).
+  mkdir -p "${WEBSITE}/content/<year>/attendee-certificate"
+  cp -R "${SRC}/." "${WEBSITE}/content/<year>/attendee-certificate/"
+  (cd "${WEBSITE}" && git add -f content/<year>/attendee-certificate/ \
      && git commit -m "publish attendee validation pages" && git push)
   ```
 
@@ -618,7 +618,7 @@ the page on the conference website.
   # PDFs hosted (one per generated cert across all uploaded types):
   aws s3 ls "${S3}/" --recursive | grep -c '\.pdf$'
   # Validation pages now in the website checkout (== attendee count from §5.1):
-  find "${WEBSITE}/content/attendee-certificate" -name contents.lr | wc -l
+  find "${WEBSITE}/content/<year>/attendee-certificate" -name contents.lr | wc -l
   ```
 
 - **Troubleshoot:**
@@ -626,7 +626,7 @@ the page on the conference website.
     `certificates_url` / `certificates_s3_uri` disagree on bucket + prefix.
   - "Validate online" link 404s → the `contents.lr` was not copied/pushed, or
     `static_pages_website` points at the wrong checkout (the pages must land under
-    `content/attendee-certificate/<uuid>/` so the URL `{validation_url}<uuid>/`
+    `content/<year>/attendee-certificate/<uuid>/` so the URL `{validation_url}<uuid>/`
     resolves).
 
 ## 6. Dry-run email preview
@@ -740,7 +740,7 @@ This step exercises the real Mailgun call with real cert content, but redirects 
 | Batch index | `projects/${CERTIFICATE_PROJECT_SLUG}/_certificates/${TYPE_DIR}/email-preview/send-preview-${UTC}.xlsx` — columns `uuid, email, delivered_to, name, subject, status, mail_message_id, preview_html` | `deliver_certificates.write_previews` | One file per CLI invocation; never overwritten |
 | Rendered HTML | `projects/${CERTIFICATE_PROJECT_SLUG}/_certificates/${TYPE_DIR}/email-preview/${UUID}.html` | Same | Overwritten on each render |
 | Rendered text | `projects/${CERTIFICATE_PROJECT_SLUG}/_certificates/${TYPE_DIR}/email-preview/${UUID}.txt` | Same | Overwritten on each render |
-| Signed PDF | `projects/${CERTIFICATE_PROJECT_SLUG}/_certificates/${TYPE_DIR}/upload-to-certificates/${UUID}/${UUID}.pdf` | `Certificates._generate_with_pdf_background` | Permanent until regenerated |
+| Signed PDF | `projects/${CERTIFICATE_PROJECT_SLUG}/_certificates/${YEAR}/${UUID}/${UUID}.pdf` | `Certificates._generate_with_pdf_background` | Permanent until regenerated |
 | Validation Lektor page (attendees) | `projects/${CERTIFICATE_PROJECT_SLUG}/_certificates/attendees/website-validate/${UUID}/contents.lr` | `write_validation_page` | Permanent |
 | Console log | structlog stdout from each CLI run | structlog default handler | Ephemeral — pipe to a file if you want a transcript |
 | Mailgun delivery log | Mailgun dashboard (Sending → Logs) | Mailgun | 3 days (free tier) / 30 days (paid) |
@@ -795,13 +795,13 @@ When a recipient asks for a name correction (typo, married name, nickname that c
 
   # 1. Replace the PDF on S3 (same key — overwrites)
   aws s3 cp \
-    projects/${CERTIFICATE_PROJECT_SLUG}/_certificates/<type>/upload-to-certificates/${UUID}/${UUID}.pdf \
+    projects/${CERTIFICATE_PROJECT_SLUG}/_certificates/${YEAR}/${UUID}/${UUID}.pdf \
     s3://your-bucket/your-conference/${UUID}/${UUID}.pdf
 
   # 2. (attendee only) Push the new validation page to the PyCon website checkout
   cp projects/${CERTIFICATE_PROJECT_SLUG}/_certificates/attendees/website-validate/${UUID}/contents.lr \
-    <WEBSITE>/content/attendee-certificate/${UUID}/contents.lr
-  (cd <WEBSITE> && git add -f content/attendee-certificate/${UUID}/contents.lr \
+    <WEBSITE>/content/<year>/attendee-certificate/${UUID}/contents.lr
+  (cd <WEBSITE> && git add -f content/<year>/attendee-certificate/${UUID}/contents.lr \
     && git commit -m "reissue ${UUID}" && git push)
 
   # 3. Resend the email

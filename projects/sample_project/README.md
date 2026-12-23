@@ -23,7 +23,7 @@ operator-supplied artefacts into them:
 | `branding/master.png` | *(optional)* full-resolution source the working copy was resampled from. |
 
 All sub-dirs are gitignored (the project's per-event state is local-only).
-`_certificates/` is the output tree — created automatically by the generator.
+`_certificates/` is the output tree — created automatically by the generator. Signed PDFs of every type go to the flat `_certificates/<year>/<uuid>/<uuid>.pdf` folder (`dirs.path_to_upload`); records, email previews and validation pages live under `_certificates/<type>/`. See the README section *Output directories*.
 
 ## Attendee data from a Pretix check-in list
 
