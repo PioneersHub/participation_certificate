@@ -8,7 +8,7 @@ The PDF background feature allows you to use a professionally designed PDF as a 
 
 ### Basic Setup
 
-Add the following configuration to your `config_local.yaml`:
+Add the following configuration to the project's `config.yaml`:
 
 ```yaml
 layout:
@@ -46,13 +46,13 @@ layout:
 ## File Structure
 
 ```text
-participation_certificate/
+projects/<slug>/
 ├── graphics/
 │   ├── your-conference-background.pdf  # Background PDF
-│   ├── logo.png                                      # Overlay graphics
-│   └── signature.png                                 # Overlay graphics
-├── config_local.yaml                                 # Your configuration
-└── _certificates/                                    # Output directory
+│   ├── logo.png                        # Overlay graphics
+│   └── signature.png                   # Overlay graphics
+├── config.yaml                         # Your configuration
+└── _certificates/                      # Output directory (see README → Output directories)
 ```
 
 ## Features

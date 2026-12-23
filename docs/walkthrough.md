@@ -2,7 +2,7 @@
 
 End-to-end runbook for issuing conference certificates of attendance: configure → generate → publish validation pages → send branded emails. The pipeline supports three cert types — **attendee**, **masterclass**, **speaker** — each generated independently from its own data source. Validation pages are published only for attendees; the other two types are delivered solely by email.
 
-> **Boilerplate.** The examples below use placeholder names — `your-conference` as the event slug, `Your Conference 2026` as the display name, `your-conference.example.com` for the public website, `certs.example.com` / `your-bucket` for the S3 bucket, `mg.example.com` for the Mailgun domain, `certificates@example.com` for the sender. For a real event, swap these in `config_local.yaml` (gitignored, per-event).
+> **Boilerplate.** The examples below use placeholder names — `your-conference` as the event slug, `Your Conference 2026` as the display name, `your-conference.example.com` for the public website, `certs.example.com` / `your-bucket` for the S3 bucket, `mg.example.com` for the Mailgun domain, `certificates@example.com` for the sender. For a real event, swap these in `projects/<slug>/config.yaml` (gitignored, per-event).
 
 This page is the canonical source of truth. It is structured for both human operators and coding agents: every operational section follows the same shape — **Goal → Preconditions → Command → Verify → Troubleshoot** — and every command is copy-paste runnable.
 
@@ -64,7 +64,7 @@ Every per-event artefact lives under `projects/${CERTIFICATE_PROJECT_SLUG}/`. Th
 ## 1. Pipeline overview
 
 ```text
-_data/                    config_local.yaml + config.yaml
+_data/                    projects/<slug>/config.yaml + config.yaml
    |                              |
    v                              v
 run.py --type X  ->  projects/<slug>/_certificates/<year>/<uuid>/<uuid>.pdf  (all types, flat)
@@ -198,7 +198,7 @@ head -1 "_data/${ATTENDEES_TABLE}" | tr ',' '\n' | sort
 
 Source: `_data/${conf.masterclass.attendees_table}`. Format: Excel (`.xlsx`).
 
-Required source columns (from `conf.masterclass.load_columns` in `config_local.yaml`):
+Required source columns (from `conf.masterclass.load_columns` in the project's `config.yaml`):
 
 | Source column | Maps to | Notes |
 | --- | --- | --- |
@@ -343,7 +343,7 @@ an attendee and a volunteer certificate.
 
 ## 4. Configuration
 
-Configuration is layered: `config.yaml` (committed defaults; never edit per-event) is overridden by `config_local.yaml` (gitignored; per-event overrides). Both files are loaded via OmegaConf at import time.
+Configuration is layered: `config.yaml` (committed defaults; never edit per-event) is overlaid by `projects/<slug>/config.yaml` (gitignored; per-event overrides). Both files are loaded via OmegaConf at import time.
 
 ### 4.1 Event metadata
 
@@ -355,7 +355,7 @@ validation_url: "https://your-conference.example.com/attendee-certificate/"
 static_pages_website: "/path/to/your-website-checkout"
 ```
 
-`static_pages_website` is an optional fallback base for the validation link when `validation_url` is unset. Attendee validation pages are generated locally under `_certificates/<event>/attendees/website-validate/<uuid>/contents.lr`; publishing them to a website checkout is a manual step.
+`static_pages_website` is an optional fallback base for the validation link when `validation_url` is unset. Attendee validation pages are generated locally under `_certificates/attendees/website-validate/<uuid>/contents.lr`; publishing them to a website checkout is a manual step.
 
 ### 4.2 Attendee source + batch size
 
@@ -419,13 +419,13 @@ masterclass:
     "Product": "masterclass"
   pdf_background:
     file: "Masterclass Certificate.pdf"
-  text_items: [ ... ]   # layout — see existing config_local.yaml
+  text_items: [ ... ]   # layout — see projects/sample_project/config.yaml
 
 speaker:
   enabled: true
   # Source of truth for confirmed sessions (one cert per (speaker, session) pair).
   sessions_json: "your-conference-sessions.json"
-  # Speaker directory — used to resolve Speaker IDs to emails.
+  # Speaker directory — resolves each speaker ID to name + email.
   speakers_json: "your-conference-speakers.json"
   pdf_background:
     file: "Speaker Certificate.pdf"
@@ -520,7 +520,7 @@ Run one cert type at a time. The generator is idempotent at the path level — r
 - **Troubleshoot:**
   - `FileNotFoundError: graphics/Attendee Certificate.pdf` — drop the background PDF in `graphics/`.
   - `NO sign_key -> NOT signing` log line — set `signing.sign_key` and ensure `_signatures/keyStore.p12` + `_signatures/keystore_password` exist.
-  - Only 2 records processed — `batch_size` in `config_local.yaml` is `2`; set to `0` to process all.
+  - Only 2 records processed — `batch_size` in the project's `config.yaml` is `2`; set to `0` to process all.
 
 ### 5.2 Generate masterclass certificates
 
@@ -543,7 +543,7 @@ Run one cert type at a time. The generator is idempotent at the path level — r
   # introduced is harmless and can be safely deleted.
   ```
 
-- **Troubleshoot:** as §5.1 plus `masterclass.enabled is false — nothing to do.` — enable the type in `config_local.yaml`.
+- **Troubleshoot:** as §5.1 plus `masterclass.enabled is false — nothing to do.` — enable the type in the project's `config.yaml`.
 
 ### 5.3 Generate speaker certificates
 
@@ -652,7 +652,7 @@ the page on the conference website.
 - **Visual review:** open one `${PREVIEW}/${UUID}.html` in a browser. Check copy, links, brand colours (`#3778be` top rule, `#fac800` CTA), and the absence of `${...}` literals. The CID-inline logo will **not** render in a browser preview (alt text shows instead) — that's expected. §7 confirms the logo renders in a real inbox.
 - **Troubleshoot:**
   - `FileNotFoundError: No records dir at ...` — §5.x for this cert type hasn't been run yet (or was wiped). Generate first, then dry-run.
-  - `RuntimeError: email.subjects.attendee is not configured` — populate `email.subjects` in `config_local.yaml`.
+  - `RuntimeError: email.subjects.attendee is not configured` — populate `email.subjects` in the project's `config.yaml`.
   - `KeyError` during render — a template references a variable not in the substitution dict; inspect `participation_certificate/email_renderer.py`.
 
 ## 7. Smoke test: real send to a test inbox
@@ -677,7 +677,7 @@ This step exercises the real Mailgun call with real cert content, but redirects 
   uv run python -c "
   import glob, json
   from participation_certificate import conf
-  paths = glob.glob(f'_certificates/{conf.event_short_name}/attendees/records/*.json')
+  paths = glob.glob(f'{conf.dirs.path_to_certificates}/attendees/records/*.json')
   statuses = {json.load(open(p)).get('mail_status') for p in paths}
   print('mail_status values:', statuses)
   assert statuses <= {None}, 'smoke send unexpectedly persisted mail_status'
@@ -719,7 +719,7 @@ This step exercises the real Mailgun call with real cert content, but redirects 
     uv run python -c "
   import collections, glob, json
   from participation_certificate import conf
-  paths = glob.glob(f'_certificates/{conf.event_short_name}/attendees/records/*.json')
+  paths = glob.glob(f'{conf.dirs.path_to_certificates}/attendees/records/*.json')
   counts = collections.Counter(json.load(open(p)).get('mail_status') for p in paths)
   print(dict(counts))
   "
@@ -758,7 +758,7 @@ uv run python -c "
 import collections, glob, json
 from participation_certificate import conf
 for ct in ('attendees', 'masterclasses', 'speakers'):
-    paths = glob.glob(f'_certificates/{conf.event_short_name}/{ct}/records/*.json')
+    paths = glob.glob(f'{conf.dirs.path_to_certificates}/{ct}/records/*.json')
     if not paths:
         continue
     c = collections.Counter(json.load(open(p)).get('mail_status') for p in paths)
@@ -815,8 +815,8 @@ When a recipient asks for a name correction (typo, married name, nickname that c
 
 ## 11. Operational notes
 
-- **Adding a new cert type.** Copy the `masterclass:` block in `config.yaml`, add a loader function in `participation_certificate/run.py`, drop the cert type's body block under `email.body.<type>` in `config_local.yaml`, and add the type to `CERT_TYPES` in `participation_certificate/deliver_certificates.py`.
+- **Adding a new cert type.** Copy the `masterclass:` block in `config.yaml`, add a loader function in `participation_certificate/run.py`, drop the cert type's body block under `email.body.<type>` in the project's `config.yaml`, and add the type to `CERT_TYPES` in `participation_certificate/deliver_certificates.py`.
 - **Force a resend of one record.** Prefer `--only ${UUID}` to manually editing the record JSON. Manual edits get out of sync with reality.
-- **Mailgun rate limit.** Tune `mailgun.rate_limit_per_sec` in `config_local.yaml` (default `5`). Mailgun's server-side limit on the free tier is higher, but this prevents accidental floods.
-- **Adding placeholders to a template.** Add the variable in `email_renderer._build_variables`, then reference `${var_name}` in any body field under `email.body.<type>` in `config_local.yaml`. The renderer raises `KeyError` if a referenced variable is missing — that's the fail-fast guard.
+- **Mailgun rate limit.** Tune `mailgun.rate_limit_per_sec` in the project's `config.yaml` (default `5`). Mailgun's server-side limit on the free tier is higher, but this prevents accidental floods.
+- **Adding placeholders to a template.** Add the variable in `email_renderer._build_variables`, then reference `${var_name}` in any body field under `email.body.<type>` in the project's `config.yaml`. The renderer raises `KeyError` if a referenced variable is missing — that's the fail-fast guard.
 - **CI-friendliness.** Every Verify command in this walkthrough is shell-runnable and exits 0 on success — a coding agent can execute the doc end-to-end as a procedure.
